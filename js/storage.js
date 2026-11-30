@@ -44,10 +44,10 @@ const Storage = (() => {
   async function init() {
     mostrarEstadoConexion('conectando');
     try {
-      // Timeout de 12s — si el servidor no responde, caer a modo local.
+      // Timeout de 3s — si el servidor no responde, caer a modo local.
       // El usuario puede acelerar esto con el botón "Usar sin conexión".
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 3000);
 
       // Carrera: fetch contra el botón "Usar sin conexión"
       const saltarPromesa = new Promise(res => { _resolverModoLocal = res; });
@@ -78,7 +78,7 @@ const Storage = (() => {
     mostrarEstadoConexion('conectando');
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(`${SERVER_URL}/api/ping`, { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
