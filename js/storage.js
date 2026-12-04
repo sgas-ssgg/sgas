@@ -43,13 +43,41 @@ const Storage = (() => {
 
   async function init() {
     mostrarEstadoConexion('conectando');
-    try {
-      // Timeout de 3s — si el servidor no responde, caer a modo local.
-      // El usuario puede acelerar esto con el botón "Usar sin conexión".
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
+    await initIndexedDB();
 
-      // Carrera: fetch contra el botón "Usar sin conexión"
+    // Intento 1 — rápido (3s): servidor activo o suspendido
+    const r1 = await _pingServidor(3000);
+    if (r1 === 'ok') {
+      modoRed = true;
+      mostrarEstadoConexion('red');
+      console.log('SGAS: Modo RED activo →', SERVER_URL);
+      return;
+    }
+    if (r1 === 'saltar') {
+      mostrarEstadoConexion('local');
+      console.log('SGAS: Modo LOCAL activo (IndexedDB)');
+      return;
+    }
+
+    // Intento 2 — el servidor puede estar hibernando, avisar y esperar 60s
+    mostrarEstadoConexion('despertando');
+    const r2 = await _pingServidor(60000);
+    if (r2 === 'ok') {
+      modoRed = true;
+      mostrarEstadoConexion('red');
+      console.log('SGAS: Modo RED activo (servidor despertó) →', SERVER_URL);
+      return;
+    }
+
+    // Sin servidor — modo local
+    mostrarEstadoConexion('local');
+    console.log('SGAS: Modo LOCAL activo (IndexedDB)');
+  }
+
+  async function _pingServidor(timeoutMs) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const saltarPromesa = new Promise(res => { _resolverModoLocal = res; });
       const resultado = await Promise.race([
         fetch(`${SERVER_URL}/api/ping`, { signal: controller.signal })
@@ -59,26 +87,17 @@ const Storage = (() => {
       ]);
       clearTimeout(timer);
       _resolverModoLocal = null;
-
-      if (resultado.tipo === 'fetch' && resultado.res?.ok) {
-        modoRed = true;
-        mostrarEstadoConexion('red');
-        console.log('SGAS: Modo RED activo →', SERVER_URL);
-        return;
-      }
-    } catch(e) {
-      // Servidor no disponible o timeout — usar local
-    }
-    await initIndexedDB();
-    mostrarEstadoConexion('local');
-    console.log('SGAS: Modo LOCAL activo (IndexedDB)');
+      if (resultado.tipo === 'fetch' && resultado.res?.ok) return 'ok';
+      if (resultado.tipo === 'saltar') return 'saltar';
+      return 'error';
+    } catch(e) { return 'error'; }
   }
 
   async function reconectar() {
     mostrarEstadoConexion('conectando');
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
+      const timer = setTimeout(() => controller.abort(), 60000);
       const res = await fetch(`${SERVER_URL}/api/ping`, { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
@@ -103,6 +122,10 @@ const Storage = (() => {
     if (estado === 'conectando') {
       el.innerHTML = `<span class="conn-dot conn-waiting"></span> Conectando al servidor...
         &nbsp;<button onclick="Storage.usarSinConexion()" class="conn-retry" title="Entrar sin esperar al servidor">Usar sin conexión</button>`;
+      el.style.display = 'flex';
+    } else if (estado === 'despertando') {
+      el.innerHTML = `<span class="conn-dot conn-waiting"></span> ⏳ Servidor iniciando, espera unos segundos...
+        &nbsp;<button onclick="Storage.usarSinConexion()" class="conn-retry">Usar sin conexión</button>`;
       el.style.display = 'flex';
     } else if (estado === 'red') {
       el.innerHTML = `<span class="conn-dot conn-ok"></span> En línea`;
