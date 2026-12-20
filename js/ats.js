@@ -346,7 +346,10 @@ function renderFicha() {
     inputCodigo.disabled = !editable;
   }
 
-  // Tabla OT/TAG
+  // Tabla OT/TAG — solo visible en ATS de parada de planta
+  const esParada = (ficha.tipo === 'parada');
+  const bloqueOtTag = document.getElementById('bloque-ottag');
+  if (bloqueOtTag) bloqueOtTag.style.display = esParada ? '' : 'none';
   renderTablaOtTag(ficha.ot_tags || [], editable);
 
   const obsEl = document.getElementById('f-observaciones');
@@ -1715,6 +1718,8 @@ async function importarExcelPluspetrol(input) {
       }
 
       /* ── Leer filas de datos ── */
+      // Nota: ot_tags siempre queda [] en importaciones Pluspetrol;
+      // col[0] contiene índices de etapa ('1','2','3'), no números de OT.
       const filasAts = [];
       const inicio   = cabeceraIdx !== -1 ? cabeceraIdx + 1 : 3;
 
