@@ -179,11 +179,22 @@ async function renderAtsLista(categoria, tipo = 'ats') {
   const tbody = document.getElementById('ats-lista-tbody');
   tbody.innerHTML = '';
 
+  // Limpiar botón eliminar seleccionados previo
+  const btnDelSelPrev = document.getElementById('btn-eliminar-seleccionados-ats');
+  if (btnDelSelPrev) btnDelSelPrev.remove();
+
   if (!fichas || fichas.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--text-dim);padding:32px">
+    // Ocultar checkbox "seleccionar todo" cuando no hay fichas
+    const thCheck = document.getElementById('th-select-all-ats');
+    if (thCheck) thCheck.style.display = 'none';
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-dim);padding:32px">
       No hay fichas en esta categoría. Creá la primera con <strong>＋ Nueva Ficha</strong>.
     </td></tr>`;
   } else {
+    // Mostrar checkbox "seleccionar todo"
+    const thCheck = document.getElementById('th-select-all-ats');
+    if (thCheck) thCheck.style.display = '';
+
     // Ordenar por código alfanuméricamente (fichas sin código van al final)
     fichas.sort((a, b) => {
       const ca = (a.codigo || '').trim();
@@ -218,7 +229,13 @@ async function renderAtsLista(categoria, tipo = 'ats') {
         : '';
 
       const tr = document.createElement('tr');
+      tr.dataset.fichaId = ficha.id;
       tr.innerHTML = `
+        <td class="td-check" style="width:36px;text-align:center;padding:0 8px">
+          <input type="checkbox" class="ats-row-check" data-id="${ficha.id}"
+            style="cursor:pointer;width:16px;height:16px"
+            onchange="actualizarBtnEliminarAts()" />
+        </td>
         <td>
           <div style="display:flex;align-items:flex-start;gap:8px">
             <button onclick="event.stopPropagation();toggleFavorito(${ficha.id},this)"
@@ -246,6 +263,18 @@ async function renderAtsLista(categoria, tipo = 'ats') {
         </td>`;
       tbody.appendChild(tr);
     });
+
+    // Inyectar botón "Eliminar seleccionados" en la barra de acciones (oculto por defecto)
+    const viewActions = document.querySelector('#view-ats_lista .view-actions');
+    if (viewActions && !document.getElementById('btn-eliminar-seleccionados-ats')) {
+      const btnDel = document.createElement('button');
+      btnDel.id        = 'btn-eliminar-seleccionados-ats';
+      btnDel.className = 'btn btn-sm';
+      btnDel.style.cssText = 'display:none;background:#ef4444;color:#fff;font-weight:600;border:none';
+      btnDel.textContent   = '🗑️ Eliminar seleccionados (0)';
+      btnDel.onclick       = eliminarSeleccionadosAts;
+      viewActions.insertBefore(btnDel, viewActions.firstChild);
+    }
   }
 
   showView('ats_lista');
@@ -509,6 +538,46 @@ async function eliminarFicha(id) {
   try {
     await Storage.ATS.remove(id);
     toast('Ficha eliminada');
+    renderAtsLista(AtsState.categoria, AtsState.tipo);
+  } catch(e) {
+    const { texto } = Storage.mensajeError(e);
+    toast(`Error al eliminar: ${texto}`, 'error');
+  }
+}
+
+/* ── Selección y borrado en grupo en lista ATS ── */
+function actualizarBtnEliminarAts() {
+  const checks  = document.querySelectorAll('.ats-row-check:checked');
+  const total   = document.querySelectorAll('.ats-row-check').length;
+  const selAll  = document.getElementById('ats-select-all');
+  const btnDel  = document.getElementById('btn-eliminar-seleccionados-ats');
+
+  if (selAll) {
+    selAll.checked       = checks.length > 0 && checks.length === total;
+    selAll.indeterminate = checks.length > 0 && checks.length < total;
+  }
+  if (btnDel) {
+    btnDel.style.display = checks.length > 0 ? '' : 'none';
+    btnDel.textContent   = `🗑️ Eliminar seleccionados (${checks.length})`;
+  }
+}
+
+function toggleSelectAllAts(checkbox) {
+  document.querySelectorAll('.ats-row-check').forEach(ch => {
+    ch.checked = checkbox.checked;
+  });
+  actualizarBtnEliminarAts();
+}
+
+async function eliminarSeleccionadosAts() {
+  const checks = Array.from(document.querySelectorAll('.ats-row-check:checked'));
+  if (!checks.length) return;
+  if (!confirm(`¿Eliminar ${checks.length} ficha${checks.length !== 1 ? 's' : ''} seleccionada${checks.length !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return;
+  try {
+    for (const ch of checks) {
+      await Storage.ATS.remove(parseInt(ch.dataset.id));
+    }
+    toast(`✓ ${checks.length} ficha${checks.length !== 1 ? 's' : ''} eliminada${checks.length !== 1 ? 's' : ''}`);
     renderAtsLista(AtsState.categoria, AtsState.tipo);
   } catch(e) {
     const { texto } = Storage.mensajeError(e);
@@ -1951,5 +2020,8 @@ window.descargarExcelReporteParada = descargarExcelReporteParada;
 window.cambiarFiltroReporte       = cambiarFiltroReporte;
 window.importarExcelAts            = importarExcelAts;
 window.importarExcelPluspetrol     = importarExcelPluspetrol;
+window.actualizarBtnEliminarAts   = actualizarBtnEliminarAts;
+window.toggleSelectAllAts         = toggleSelectAllAts;
+window.eliminarSeleccionadosAts   = eliminarSeleccionadosAts;
 
 /* ── escapeHtml se define en js/utils.js (cargado antes que este módulo) ── */

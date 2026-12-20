@@ -119,6 +119,9 @@ async function renderChecklistsLista(categoria) {
   const actionsEl = document.getElementById('checklists-actions');
   if (actionsEl) {
     actionsEl.innerHTML = `
+      <button id="btn-eliminar-sel-checklists" class="btn btn-sm"
+        style="display:none;background:#ef4444;color:#fff;font-weight:600;border:none"
+        onclick="eliminarSeleccionadosChecklists()">🗑️ Eliminar seleccionados (0)</button>
       <button class="btn btn-primary" onclick="cargarChecklist()">📎 Cargar PDF</button>`;
   }
 
@@ -129,12 +132,29 @@ async function renderChecklistsLista(categoria) {
   grid.innerHTML = '';
   grid.style.display = '';
 
+  // Encabezado de selección cuando hay documentos
+  if (docs.length > 0) {
+    const selHeader = document.createElement('div');
+    selHeader.style.cssText = 'width:100%;display:flex;align-items:center;gap:8px;padding:4px 2px;margin-bottom:4px;grid-column:1/-1;';
+    selHeader.innerHTML = `
+      <input type="checkbox" id="checklists-select-all" title="Seleccionar todo"
+        style="cursor:pointer;width:16px;height:16px"
+        onchange="toggleSelectAllChecklists(this)" />
+      <label for="checklists-select-all" style="font-size:12px;color:var(--text-dim);cursor:pointer;user-select:none">Seleccionar todo</label>`;
+    grid.appendChild(selHeader);
+  }
+
   // Ordenar por id descendente
   docs.sort((a, b) => b.id - a.id).forEach(doc => {
     const card = document.createElement('div');
     card.className = 'doc-card';
+    card.style.position = 'relative';
     card.innerHTML = `
-      <div class="doc-icon">✅</div>
+      <input type="checkbox" class="checklist-row-check" data-id="${doc.id}"
+        style="position:absolute;top:8px;left:8px;width:16px;height:16px;cursor:pointer;z-index:2"
+        onchange="actualizarBtnEliminarChecklists()"
+        onclick="event.stopPropagation()" />
+      <div class="doc-icon" style="margin-left:20px">✅</div>
       <div class="doc-info">
         <div class="doc-name">${escapeHtml(doc.nombre)}</div>
         <div class="doc-date">${doc.fecha || ''}</div>
@@ -153,6 +173,46 @@ async function renderChecklistsLista(categoria) {
   grid.appendChild(addCard);
 
   showView('checklists');
+}
+
+/* ── Selección y borrado en grupo (Checklists) ── */
+function actualizarBtnEliminarChecklists() {
+  const checks = document.querySelectorAll('.checklist-row-check:checked');
+  const total  = document.querySelectorAll('.checklist-row-check').length;
+  const selAll = document.getElementById('checklists-select-all');
+  const btnDel = document.getElementById('btn-eliminar-sel-checklists');
+
+  if (selAll) {
+    selAll.checked       = checks.length > 0 && checks.length === total;
+    selAll.indeterminate = checks.length > 0 && checks.length < total;
+  }
+  if (btnDel) {
+    btnDel.style.display = checks.length > 0 ? '' : 'none';
+    btnDel.textContent   = `🗑️ Eliminar seleccionados (${checks.length})`;
+  }
+}
+
+function toggleSelectAllChecklists(checkbox) {
+  document.querySelectorAll('.checklist-row-check').forEach(ch => {
+    ch.checked = checkbox.checked;
+  });
+  actualizarBtnEliminarChecklists();
+}
+
+async function eliminarSeleccionadosChecklists() {
+  const checks = Array.from(document.querySelectorAll('.checklist-row-check:checked'));
+  if (!checks.length) return;
+  if (!confirm(`¿Eliminar ${checks.length} checklist${checks.length !== 1 ? 's' : ''} seleccionado${checks.length !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return;
+  try {
+    for (const ch of checks) {
+      await Storage.Checklists.remove(parseInt(ch.dataset.id));
+    }
+    toast(`✓ ${checks.length} checklist${checks.length !== 1 ? 's' : ''} eliminado${checks.length !== 1 ? 's' : ''}`);
+    renderChecklistsLista(ChecklistState.categoriaActual);
+  } catch(e) {
+    const { texto } = Storage.mensajeError(e);
+    toast(`Error al eliminar: ${texto}`, 'error');
+  }
 }
 
 /* ================================================================
@@ -197,50 +257,79 @@ async function eliminarCategoriaChecklist(id, nombre) {
 }
 
 /* ================================================================
-   CARGAR PDF (dentro de la categoría activa)
+   CARGAR PDF (dentro de la categoría activa) — soporta múltiples archivos
    ================================================================ */
 function cargarChecklist() {
   const categoria = ChecklistState.categoriaActual || 'General';
   const input = document.createElement('input');
-  input.type   = 'file';
-  input.accept = 'application/pdf';
+  input.type     = 'file';
+  input.accept   = 'application/pdf';
+  input.multiple = true;
   input.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
 
-    if (file.size > 20 * 1024 * 1024) {
-      toast('El archivo supera el límite de 20MB', 'error');
-      return;
-    }
+    for (const file of files) {
+      if (file.size > 20 * 1024 * 1024) {
+        toast(`"${file.name}" supera el límite de 20MB`, 'error');
+        continue;
+      }
 
-    const nombreSugerido = file.name.replace(/\.pdf$/i, '');
-    openModal(
-      'Nombre del checklist',
-      'Asignar nombre al checklist',
-      nombreSugerido,
-      async (nombre) => {
+      const nombreSugerido = file.name.replace(/\.pdf$/i, '');
+
+      // Si se cargan varios archivos, guardar directamente sin modal
+      if (files.length > 1) {
         try {
           const base64 = await fileToBase64(file);
-          const doc = {
-            nombre,
-            fecha:     new Date().toLocaleDateString('es-AR'),
+          await Storage.Checklists.save({
+            nombre:   nombreSugerido,
+            fecha:    new Date().toLocaleDateString('es-AR'),
             base64,
-            mimeType:  'application/pdf',
+            mimeType: 'application/pdf',
             categoria,
-          };
-          await Storage.Checklists.save(doc);
-          toast('✓ Checklist cargado');
-          renderChecklistsLista(categoria);
+          });
         } catch(e) {
           const { texto } = Storage.mensajeError(e);
-          toast(`Error al cargar: ${texto}`, 'error');
+          toast(`Error al cargar "${nombreSugerido}": ${texto}`, 'error');
         }
+        continue;
       }
-    );
-    setTimeout(() => {
-      const inp = document.getElementById('modal-input');
-      if (inp) { inp.value = nombreSugerido; inp.select(); }
-    }, 130);
+
+      // Un solo archivo: pedir nombre con modal
+      openModal(
+        'Nombre del checklist',
+        'Asignar nombre al checklist',
+        nombreSugerido,
+        async (nombre) => {
+          try {
+            const base64 = await fileToBase64(file);
+            const doc = {
+              nombre,
+              fecha:     new Date().toLocaleDateString('es-AR'),
+              base64,
+              mimeType:  'application/pdf',
+              categoria,
+            };
+            await Storage.Checklists.save(doc);
+            toast('✓ Checklist cargado');
+            renderChecklistsLista(categoria);
+          } catch(e) {
+            const { texto } = Storage.mensajeError(e);
+            toast(`Error al cargar: ${texto}`, 'error');
+          }
+        }
+      );
+      setTimeout(() => {
+        const inp = document.getElementById('modal-input');
+        if (inp) { inp.value = nombreSugerido; inp.select(); }
+      }, 130);
+    }
+
+    // Si se cargaron varios archivos, recargar la lista al finalizar
+    if (files.length > 1) {
+      toast(`✓ ${files.length} checklists cargados`);
+      renderChecklistsLista(categoria);
+    }
   });
   input.click();
 }
@@ -298,3 +387,6 @@ window.eliminarCategoriaChecklist = eliminarCategoriaChecklist;
 window.cargarChecklist         = cargarChecklist;
 window.abrirChecklist          = abrirChecklist;
 window.eliminarChecklist       = eliminarChecklist;
+window.actualizarBtnEliminarChecklists = actualizarBtnEliminarChecklists;
+window.toggleSelectAllChecklists       = toggleSelectAllChecklists;
+window.eliminarSeleccionadosChecklists = eliminarSeleccionadosChecklists;
