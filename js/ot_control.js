@@ -500,8 +500,7 @@ async function descargarExcelControlOt() {
   const GRIS  = { argb: 'FF6B7280' };
   const BLANC = { argb: 'FFFFFFFF' };
   const NEGRO = { argb: 'FF1A1A1A' };
-  const VERD  = { argb: 'FFD1FAE5' };
-  const ROJO  = { argb: 'FFFEE2E2' };
+  const PLOMO = { argb: 'FF94A3B8' };  // gris plomo sin ATS
   const GRISF = { argb: 'FFEEF2F7' };
   const GRISCOMP = { argb: 'FFD1D5DB' };
   const borde = { style: 'thin', color: { argb: 'FFB4B4B4' } };
