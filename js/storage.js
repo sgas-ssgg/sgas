@@ -300,17 +300,26 @@ const Storage = (() => {
       if (modoRed) {
         if (record.id) {
           const r = await apiFetch(`/api/ats/${record.id}`, { method: 'PUT', body: record });
+          // Backup local
+          await idbSave('ats', { ...record, id: r.id || record.id });
           return r.id;
         } else {
           const r = await apiFetch('/api/ats', { method: 'POST', body: record });
           record.id = r.id;
+          // Backup local
+          await idbSave('ats', { ...record });
           return r.id;
         }
       }
       return idbSave('ats', record);
     },
     remove: async (id) => {
-      if (modoRed) return apiFetch(`/api/ats/${id}`, { method: 'DELETE' });
+      if (modoRed) {
+        await apiFetch(`/api/ats/${id}`, { method: 'DELETE' });
+        // Eliminar copia local también
+        await idbRemove('ats', id);
+        return;
+      }
       return idbRemove('ats', id);
     },
     toggleFavorito: async (id) => {
@@ -452,17 +461,27 @@ const Storage = (() => {
       if (!record.tipo) record.tipo = 'ats';
       if (modoRed) {
         if (record.id) {
-          return apiFetch(`/api/categorias/${record.id}`, { method: 'PUT', body: record });
+          const r = await apiFetch(`/api/categorias/${record.id}`, { method: 'PUT', body: record });
+          // Backup local
+          await idbSave('categorias', { ...record, id: r.id || record.id });
+          return r;
         } else {
           const r = await apiFetch('/api/categorias', { method: 'POST', body: record });
           record.id = r.id;
+          // Backup local
+          await idbSave('categorias', { ...record });
           return r.id;
         }
       }
       return idbSave('categorias', record);
     },
     remove: async (id) => {
-      if (modoRed) return apiFetch(`/api/categorias/${id}`, { method: 'DELETE' });
+      if (modoRed) {
+        await apiFetch(`/api/categorias/${id}`, { method: 'DELETE' });
+        // Eliminar copia local también
+        await idbRemove('categorias', id);
+        return;
+      }
       return idbRemove('categorias', id);
     },
   };
@@ -547,11 +566,24 @@ const Storage = (() => {
       return idbGetAll('ot_control');
     },
     save: async (ot) => {
-      if (modoRed) return apiFetch('/api/ot-control', { method: 'POST', body: ot });
+      if (modoRed) {
+        const r = await apiFetch('/api/ot-control', { method: 'POST', body: ot });
+        // Backup local
+        await idbSave('ot_control', { ...ot, id: r.id || ot.id });
+        return r;
+      }
       return idbSave('ot_control', ot);
     },
     saveBulk: async (ots) => {
-      if (modoRed) return apiFetch('/api/ot-control/bulk', { method: 'POST', body: { ots } });
+      if (modoRed) {
+        const r = await apiFetch('/api/ot-control/bulk', { method: 'POST', body: { ots } });
+        // Backup local
+        await Promise.all(ots.map((ot, i) => {
+          const id = (r.ids && r.ids[i]) || ot.id;
+          return id ? idbSave('ot_control', { ...ot, id }) : Promise.resolve();
+        }));
+        return r;
+      }
       // Modo local: guardar una por una
       return Promise.all(ots.map(ot => idbSave('ot_control', ot)));
     },
