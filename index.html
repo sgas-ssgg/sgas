@@ -235,6 +235,10 @@
             <input class="search-box" id="ats-search" placeholder="🔍 Buscar ficha..."
                    oninput="filtrarTablaAts(this.value)" />
             <button class="btn btn-primary" id="btn-nueva-ficha">＋ Nueva Ficha</button>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+              📥 Importar Excel
+              <input type="file" accept=".xlsx" multiple style="display:none" onchange="importarExcelAts(this)">
+            </label>
             <button class="btn btn-ghost btn-sm" id="btn-zip-pdf"  onclick="descargarZipPdf()"  title="Descargar todas las fichas en PDF">📥 ZIP PDF</button>
             <button class="btn btn-ghost btn-sm" id="btn-zip-xlsx" onclick="descargarZipExcel()" title="Descargar todas las fichas en Excel">📊 ZIP Excel</button>
             <button class="btn btn-ghost btn-sm" id="btn-reporte-parada" onclick="navigate('reporte_parada')" style="display:none" title="Ver reporte de Parada de Planta">📊 Reporte</button>
@@ -617,7 +621,7 @@
 <script src="js/utils.js?v=3"></script>
 <script src="js/storage.js?v=5"></script>
 <script src="js/app.js?v=5"></script>
-<script src="js/ats.js?v=4"></script>
+<script src="js/ats.js?v=5"></script>
 <script src="js/emergencias.js?v=3"></script>
 <script src="js/documentos.js?v=3"></script>
 <script src="js/config.js?v=3"></script>

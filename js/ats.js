@@ -1590,6 +1590,144 @@ async function descargarExcelReporteParada() {
   toast('✓ Reporte Excel descargado');
 }
 
+/* ================================================================
+   IMPORTAR EXCEL — Reimportar fichas desde los Excel exportados por la app
+   ================================================================ */
+async function importarExcelAts(input) {
+  const archivos = Array.from(input.files || []);
+  if (!archivos.length) return;
+
+  if (!window.XLSX) {
+    toast('Librería SheetJS no disponible, recargá la página', 'error');
+    input.value = '';
+    return;
+  }
+
+  let importadas = 0;
+  let errores    = 0;
+
+  for (let i = 0; i < archivos.length; i++) {
+    // Mostrar progreso en un toast temporal
+    toast(`⏳ Importando ${i + 1} de ${archivos.length}...`);
+
+    try {
+      const archivo = archivos[i];
+      const buffer  = await archivo.arrayBuffer();
+      const wb      = XLSX.read(buffer, { type: 'array' });
+      const ws      = wb.Sheets[wb.SheetNames[0]];
+      // Leer todas las celdas como texto (raw:false)
+      const filas   = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+
+      /* ── Extraer metadatos ── */
+      // Fila 1 (índice 1): ["Categoría: PINTURA","Fecha: 16/11/2026","Estado: Guardado"]
+      const meta1   = filas[1] || [];
+      const catRaw  = String(meta1[0] || '');
+      const categoria = catRaw.startsWith('Categoría:')
+        ? catRaw.replace('Categoría:', '').trim()
+        : (AtsState.categoria || '');
+
+      // Fila 2 (índice 2): ["Tarea: CODIGO — NOMBRE","",""]
+      const meta2   = filas[2] || [];
+      const tareaRaw = String(meta2[0] || '');
+      // Formato: "Tarea: CODIGO — NOMBRE"  o  "Tarea: NOMBRE"
+      let nombre = '';
+      const separadorIdx = tareaRaw.indexOf(' — ');
+      if (separadorIdx !== -1) {
+        // Todo lo que va después del primer " — "
+        nombre = tareaRaw.substring(separadorIdx + 3).trim();
+      } else {
+        nombre = tareaRaw.replace(/^Tarea:\s*/i, '').trim();
+      }
+
+      // Fila 3 (índice 3): ["Código: 000-PIN-APTIM-SS.GG","",""]
+      const meta3  = filas[3] || [];
+      const codRaw = String(meta3[0] || '');
+      const codigo = codRaw.replace(/^Código:\s*/i, '').trim();
+
+      /* ── Extraer OT/TAGs ── */
+      // Desde fila 5 (índice 5) hasta encontrar fila donde col[0] contiene "Etapas"
+      const ot_tags = [];
+      let tablaInicio = -1; // índice de la fila cabecera de la tabla
+
+      for (let r = 5; r < filas.length; r++) {
+        const col0 = String(filas[r][0] || '').trim();
+        if (col0.toLowerCase().includes('etapas')) {
+          tablaInicio = r;
+          break;
+        }
+        // Fila índice 4 es la cabecera OT / TAG → saltar
+        if (r === 4) continue;
+        const ot  = String(filas[r][0] || '').trim();
+        const tag = String(filas[r][1] || '').trim();
+        if (ot || tag) {
+          ot_tags.push({ ot, tag });
+        }
+      }
+
+      /* ── Extraer filas de la tabla ATS ── */
+      const filasAts = [];
+
+      if (tablaInicio !== -1) {
+        // La siguiente fila al encabezado contiene los datos
+        for (let r = tablaInicio + 1; r < filas.length; r++) {
+          const fila   = filas[r];
+          const etapa  = String(fila[0] || '').trim();
+          const peligro = String(fila[1] || '').trim();
+          const control = String(fila[2] || '').trim();
+
+          if (!etapa && !peligro && !control) continue; // fila vacía
+
+          if (etapa) {
+            // Nueva etapa
+            filasAts.push({ paso: etapa, peligro, control });
+          } else {
+            // Etapa vacía → pertenece a la etapa anterior
+            if (filasAts.length > 0) {
+              const ultimo = filasAts[filasAts.length - 1];
+              if (peligro) ultimo.peligro = ultimo.peligro
+                ? ultimo.peligro + '\n' + peligro
+                : peligro;
+              if (control) ultimo.control = ultimo.control
+                ? ultimo.control + '\n' + control
+                : control;
+            }
+          }
+        }
+      }
+
+      /* ── Construir objeto ficha ── */
+      const ficha = {
+        nombre:       nombre || archivo.name.replace(/\.xlsx$/i, ''),
+        codigo:       codigo,
+        categoria:    categoria || AtsState.categoria,
+        tipo:         AtsState.tipo || 'ats',
+        estado:       'guardado',
+        ot_tags:      ot_tags,
+        filas:        filasAts.length > 0 ? filasAts : [{ paso: '', peligro: '', control: '' }],
+        observaciones: '',
+        emergencia:   {},
+      };
+
+      await Storage.ATS.save(ficha);
+      importadas++;
+
+    } catch (err) {
+      console.error('Error importando', archivos[i]?.name, err);
+      errores++;
+    }
+  }
+
+  // Limpiar input para permitir reimportar el mismo archivo
+  input.value = '';
+
+  if (importadas > 0) {
+    toast(`✓ ${importadas} ficha${importadas !== 1 ? 's' : ''} importada${importadas !== 1 ? 's' : ''}${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
+    renderAtsLista(AtsState.categoria, AtsState.tipo);
+  } else {
+    toast(`Error al importar: revisá que los archivos sean Excel exportados por SGAS`, 'error');
+  }
+}
+
 /* ── Registrar vistas en el router ── */
 Views.atsLista = (cat, tipo) => renderAtsLista(cat, tipo || 'ats');
 Views.reporteParada = () => renderReporteParada();
@@ -1619,5 +1757,6 @@ window.toggleFavorito             = toggleFavorito;
 window.renderReporteParada        = renderReporteParada;
 window.descargarExcelReporteParada = descargarExcelReporteParada;
 window.cambiarFiltroReporte       = cambiarFiltroReporte;
+window.importarExcelAts           = importarExcelAts;
 
 /* ── escapeHtml se define en js/utils.js (cargado antes que este módulo) ── */
