@@ -1591,6 +1591,195 @@ async function descargarExcelReporteParada() {
 }
 
 /* ================================================================
+   IMPORTAR EXCEL — Formato Pluspetrol (ATS normales y semanales)
+   Soporta Formato A (tabla directa) y Formato B (varias hojas, muchas cols)
+   ================================================================ */
+async function importarExcelPluspetrol(input) {
+  const archivos = Array.from(input.files || []);
+  if (!archivos.length) return;
+
+  if (!window.XLSX) {
+    toast('Librería SheetJS no disponible, recargá la página', 'error');
+    input.value = '';
+    return;
+  }
+
+  let importadas = 0;
+  let errores    = 0;
+
+  for (let i = 0; i < archivos.length; i++) {
+    toast(`⏳ Importando Pluspetrol ${i + 1} de ${archivos.length}...`);
+
+    try {
+      const archivo = archivos[i];
+      const buffer  = await archivo.arrayBuffer();
+      const wb      = XLSX.read(buffer, { type: 'array' });
+
+      // Encontrar la hoja que contiene la tabla de etapas
+      let hoja     = null;
+      let filasRaw = null;
+
+      for (const nombre of wb.SheetNames) {
+        const ws  = wb.Sheets[nombre];
+        const mat = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+        // ¿Contiene una fila cabecera con "Etapas" y "Peligros"?
+        const tieneTabla = mat.some(fila =>
+          fila.some(c => /etapas/i.test(String(c))) &&
+          fila.some(c => /peligros/i.test(String(c)))
+        );
+        if (tieneTabla) {
+          hoja     = ws;
+          filasRaw = mat;
+          break;
+        }
+      }
+
+      // Fallback: usar la primera hoja
+      if (!filasRaw) {
+        const ws  = wb.Sheets[wb.SheetNames[0]];
+        filasRaw  = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+      }
+
+      /* ── Detectar nombre de la tarea ── */
+      let nombreTarea = '';
+
+      // Formato B: buscar fila con "Tarea a realizar:"
+      for (const fila of filasRaw) {
+        const col0 = String(fila[0] || '').trim();
+        if (/tarea a realizar/i.test(col0)) {
+          // Buscar primer valor no vacío en col[4], col[5] o siguientes
+          for (let c = 4; c < fila.length; c++) {
+            const val = String(fila[c] || '').trim();
+            if (val) { nombreTarea = val; break; }
+          }
+          if (!nombreTarea) {
+            // Puede estar en col[1] en algunas variantes
+            for (let c = 1; c < fila.length; c++) {
+              const val = String(fila[c] || '').trim();
+              if (val && !/tarea a realizar/i.test(val)) {
+                nombreTarea = val; break;
+              }
+            }
+          }
+          break;
+        }
+      }
+
+      // Formato A: fila 0, col[4]
+      if (!nombreTarea) {
+        const val = String((filasRaw[0] || [])[4] || '').trim();
+        if (val) nombreTarea = val;
+      }
+
+      // Último recurso: nombre del archivo sin extensión
+      if (!nombreTarea) {
+        nombreTarea = archivo.name.replace(/\.xlsx$/i, '').trim();
+      }
+
+      /* ── Detectar fila cabecera de la tabla ── */
+      let cabeceraIdx  = -1;
+      let colEtapa     = 0;
+      let colPeligro   = 7;
+      let colMedida    = 18;
+
+      for (let r = 0; r < filasRaw.length; r++) {
+        const fila = filasRaw[r];
+        const tieneEtapas  = fila.some(c => /etapas/i.test(String(c)));
+        const tienePeligros = fila.some(c => /peligros/i.test(String(c)));
+        if (tieneEtapas && tienePeligros) {
+          cabeceraIdx = r;
+          // Detectar columnas por contenido
+          fila.forEach((c, idx) => {
+            const t = String(c || '').toLowerCase();
+            if (/etapas/.test(t))   colEtapa   = idx;
+            if (/peligros/.test(t)) colPeligro = idx;
+            if (/medidas|control/.test(t)) colMedida = idx;
+          });
+          break;
+        }
+      }
+
+      // Formato A fallback: fila 2 es la cabecera
+      if (cabeceraIdx === -1 && filasRaw.length > 2) {
+        const fila2 = filasRaw[2] || [];
+        const tieneEtapas = fila2.some(c => /etapas/i.test(String(c)));
+        if (tieneEtapas) {
+          cabeceraIdx = 2;
+          fila2.forEach((c, idx) => {
+            const t = String(c || '').toLowerCase();
+            if (/etapas/.test(t))   colEtapa   = idx;
+            if (/peligros/.test(t)) colPeligro = idx;
+            if (/medidas|control/.test(t)) colMedida = idx;
+          });
+        }
+      }
+
+      /* ── Leer filas de datos ── */
+      const filasAts = [];
+      const inicio   = cabeceraIdx !== -1 ? cabeceraIdx + 1 : 3;
+
+      for (let r = inicio; r < filasRaw.length; r++) {
+        const fila  = filasRaw[r];
+        const col0  = String(fila[0] || '').trim();
+
+        // Detener en fila de firmas/autorización
+        if (/autorización|autorizacion|firma|aprobado por/i.test(col0)) break;
+
+        const etapa   = String(fila[colEtapa]  || '').trim();
+        const peligro = String(fila[colPeligro] || '').trim();
+        const medida  = String(fila[colMedida]  || '').trim();
+
+        if (!etapa && !peligro && !medida) continue; // fila completamente vacía
+
+        if (etapa) {
+          filasAts.push({ paso: etapa, peligro, control: medida });
+        } else {
+          // Sin etapa → concatenar al registro anterior
+          if (filasAts.length > 0) {
+            const ultimo = filasAts[filasAts.length - 1];
+            if (peligro) ultimo.peligro = ultimo.peligro
+              ? ultimo.peligro + '\n' + peligro
+              : peligro;
+            if (medida)  ultimo.control = ultimo.control
+              ? ultimo.control + '\n' + medida
+              : medida;
+          }
+        }
+      }
+
+      /* ── Construir y guardar ficha ── */
+      const ficha = {
+        nombre:        nombreTarea,
+        codigo:        '',
+        categoria:     AtsState.categoria,
+        tipo:          AtsState.tipo || 'ats',
+        estado:        'guardado',
+        ot_tags:       [],
+        filas:         filasAts.length > 0 ? filasAts : [{ paso: '', peligro: '', control: '' }],
+        observaciones: '',
+        emergencia:    {},
+      };
+
+      await Storage.ATS.save(ficha);
+      importadas++;
+
+    } catch (err) {
+      console.error('Error importando Pluspetrol', archivos[i]?.name, err);
+      errores++;
+    }
+  }
+
+  input.value = '';
+
+  if (importadas > 0) {
+    toast(`✓ ${importadas} plantilla${importadas !== 1 ? 's' : ''} Pluspetrol importada${importadas !== 1 ? 's' : ''}${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
+    renderAtsLista(AtsState.categoria, AtsState.tipo);
+  } else {
+    toast('Error al importar: verificá que los archivos sean plantillas Pluspetrol (.xlsx)', 'error');
+  }
+}
+
+/* ================================================================
    IMPORTAR EXCEL — Reimportar fichas desde los Excel exportados por la app
    ================================================================ */
 async function importarExcelAts(input) {
@@ -1755,6 +1944,7 @@ window.toggleFavorito             = toggleFavorito;
 window.renderReporteParada        = renderReporteParada;
 window.descargarExcelReporteParada = descargarExcelReporteParada;
 window.cambiarFiltroReporte       = cambiarFiltroReporte;
-window.importarExcelAts           = importarExcelAts;
+window.importarExcelAts            = importarExcelAts;
+window.importarExcelPluspetrol     = importarExcelPluspetrol;
 
 /* ── escapeHtml se define en js/utils.js (cargado antes que este módulo) ── */
