@@ -9,7 +9,7 @@ const Storage = (() => {
 
   /* ── Configuración ── */
   // Cambiá esta URL por la URL de tu servidor en Render
-  const SERVER_URL = 'https://sgas-server.onrender.com';
+  const SERVER_URL = 'https://sgas-production.up.railway.app';
 
   /* ── ADVERTENCIA DE SEGURIDAD ──────────────────────────────────────
      La API Key está expuesta aquí porque este archivo es público
