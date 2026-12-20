@@ -1649,14 +1649,12 @@ async function importarExcelAts(input) {
       const ot_tags = [];
       let tablaInicio = -1; // índice de la fila cabecera de la tabla
 
-      for (let r = 5; r < filas.length; r++) {
+      for (let r = 4; r < filas.length; r++) {
         const col0 = String(filas[r][0] || '').trim();
         if (col0.toLowerCase().includes('etapas')) {
           tablaInicio = r;
           break;
         }
-        // Fila índice 4 es la cabecera OT / TAG → saltar
-        if (r === 4) continue;
         const ot  = String(filas[r][0] || '').trim();
         const tag = String(filas[r][1] || '').trim();
         if (ot || tag) {
