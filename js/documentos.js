@@ -116,11 +116,15 @@ async function eliminarSeleccionadosDocs() {
   const checks = Array.from(document.querySelectorAll('.doc-row-check:checked'));
   if (!checks.length) return;
   if (!confirm(`¿Eliminar ${checks.length} documento${checks.length !== 1 ? 's' : ''} seleccionado${checks.length !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return;
+  let eliminados = 0;
+  toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
   try {
     for (const ch of checks) {
       await Storage.Documentos.remove(parseInt(ch.dataset.id));
+      eliminados++;
+      toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
     }
-    toast(`✓ ${checks.length} documento${checks.length !== 1 ? 's' : ''} eliminado${checks.length !== 1 ? 's' : ''}`);
+    toast(`✓ ${eliminados} documento${eliminados !== 1 ? 's' : ''} eliminado${eliminados !== 1 ? 's' : ''}`);
     renderDocumentos(_docsPagina);
   } catch(e) {
     const { texto } = Storage.mensajeError(e);
@@ -145,6 +149,13 @@ function cargarDocumento() {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
+    const total = files.length;
+    let procesados = 0;
+
+    if (total > 1) {
+      toast(`⏳ Procesando 0 de ${total}...`);
+    }
+
     for (const file of files) {
       // Validar tamaño antes de procesar (límite 20MB)
       if (file.size > 20 * 1024 * 1024) {
@@ -164,6 +175,8 @@ function cargarDocumento() {
             base64,
             mimeType: 'application/pdf',
           });
+          procesados++;
+          toast(`⏳ Procesando ${procesados} de ${total}...`);
         } catch(e) {
           const { texto } = Storage.mensajeError(e);
           toast(`Error al cargar "${nombreSugerido}": ${texto}`, 'error');
@@ -203,7 +216,7 @@ function cargarDocumento() {
 
     // Si se cargaron varios archivos, recargar la lista al finalizar
     if (files.length > 1) {
-      toast(`✓ ${files.length} documentos cargados`);
+      toast(`✓ ${procesados} de ${total} completados`);
       renderDocumentos();
     }
   });

@@ -203,11 +203,15 @@ async function eliminarSeleccionadosChecklists() {
   const checks = Array.from(document.querySelectorAll('.checklist-row-check:checked'));
   if (!checks.length) return;
   if (!confirm(`¿Eliminar ${checks.length} checklist${checks.length !== 1 ? 's' : ''} seleccionado${checks.length !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return;
+  let eliminados = 0;
+  toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
   try {
     for (const ch of checks) {
       await Storage.Checklists.remove(parseInt(ch.dataset.id));
+      eliminados++;
+      toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
     }
-    toast(`✓ ${checks.length} checklist${checks.length !== 1 ? 's' : ''} eliminado${checks.length !== 1 ? 's' : ''}`);
+    toast(`✓ ${eliminados} de ${checks.length} completados`);
     renderChecklistsLista(ChecklistState.categoriaActual);
   } catch(e) {
     const { texto } = Storage.mensajeError(e);
@@ -269,6 +273,13 @@ function cargarChecklist() {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
+    const total = files.length;
+    let procesados = 0;
+
+    if (total > 1) {
+      toast(`⏳ Procesando 0 de ${total}...`);
+    }
+
     for (const file of files) {
       if (file.size > 20 * 1024 * 1024) {
         toast(`"${file.name}" supera el límite de 20MB`, 'error');
@@ -288,6 +299,8 @@ function cargarChecklist() {
             mimeType: 'application/pdf',
             categoria,
           });
+          procesados++;
+          toast(`⏳ Procesando ${procesados} de ${total}...`);
         } catch(e) {
           const { texto } = Storage.mensajeError(e);
           toast(`Error al cargar "${nombreSugerido}": ${texto}`, 'error');
@@ -327,7 +340,7 @@ function cargarChecklist() {
 
     // Si se cargaron varios archivos, recargar la lista al finalizar
     if (files.length > 1) {
-      toast(`✓ ${files.length} checklists cargados`);
+      toast(`✓ ${procesados} de ${total} completados`);
       renderChecklistsLista(categoria);
     }
   });

@@ -573,11 +573,15 @@ async function eliminarSeleccionadosAts() {
   const checks = Array.from(document.querySelectorAll('.ats-row-check:checked'));
   if (!checks.length) return;
   if (!confirm(`¿Eliminar ${checks.length} ficha${checks.length !== 1 ? 's' : ''} seleccionada${checks.length !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return;
+  let eliminados = 0;
+  toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
   try {
     for (const ch of checks) {
       await Storage.ATS.remove(parseInt(ch.dataset.id));
+      eliminados++;
+      toast(`⏳ Eliminando ${eliminados} de ${checks.length}...`);
     }
-    toast(`✓ ${checks.length} ficha${checks.length !== 1 ? 's' : ''} eliminada${checks.length !== 1 ? 's' : ''}`);
+    toast(`✓ ${eliminados} de ${checks.length} completados`);
     renderAtsLista(AtsState.categoria, AtsState.tipo);
   } catch(e) {
     const { texto } = Storage.mensajeError(e);
@@ -1678,9 +1682,11 @@ async function importarExcelPluspetrol(input) {
 
   let importadas = 0;
   let errores    = 0;
+  const total    = archivos.length;
+  toast(`⏳ Importando 0 de ${total}...`);
 
   for (let i = 0; i < archivos.length; i++) {
-    toast(`⏳ Importando Pluspetrol ${i + 1} de ${archivos.length}...`);
+    toast(`⏳ Importando ${i + 1} de ${total}...`);
 
     try {
       const archivo = archivos[i];
@@ -1846,7 +1852,7 @@ async function importarExcelPluspetrol(input) {
   input.value = '';
 
   if (importadas > 0) {
-    toast(`✓ ${importadas} plantilla${importadas !== 1 ? 's' : ''} Pluspetrol importada${importadas !== 1 ? 's' : ''}${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
+    toast(`✓ ${importadas} de ${total} importados${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
     renderAtsLista(AtsState.categoria, AtsState.tipo);
   } else {
     toast('Error al importar: verificá que los archivos sean plantillas Pluspetrol (.xlsx)', 'error');
@@ -1868,10 +1874,12 @@ async function importarExcelAts(input) {
 
   let importadas = 0;
   let errores    = 0;
+  const total    = archivos.length;
+  toast(`⏳ Importando 0 de ${total}...`);
 
   for (let i = 0; i < archivos.length; i++) {
     // Mostrar progreso en un toast temporal
-    toast(`⏳ Importando ${i + 1} de ${archivos.length}...`);
+    toast(`⏳ Importando ${i + 1} de ${total}...`);
 
     try {
       const archivo = archivos[i];
@@ -1982,7 +1990,7 @@ async function importarExcelAts(input) {
   input.value = '';
 
   if (importadas > 0) {
-    toast(`✓ ${importadas} ficha${importadas !== 1 ? 's' : ''} importada${importadas !== 1 ? 's' : ''}${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
+    toast(`✓ ${importadas} de ${total} importados${errores > 0 ? ` (${errores} error${errores !== 1 ? 'es' : ''})` : ''}`);
     renderAtsLista(AtsState.categoria, AtsState.tipo);
   } else {
     toast(`Error al importar: revisá que los archivos sean Excel exportados por SGAS`, 'error');
